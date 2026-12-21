@@ -15,7 +15,8 @@ const flash = ref({});
 
 defineProps({
     containerType: { type: String, default: 'container-fluid' },
-    mapaPrincipal: { type: Boolean, default: false }
+    mapaPrincipal: { type: Boolean, default: false },
+    incorporado: { type: Boolean, default: false }
 })
 
 let timeoutId = null;
@@ -52,10 +53,10 @@ watch(
 </script>
 
 <template>
-    <div class="page">
+    <div class="page" :class="{ 'page-incorporada': incorporado }">
 
-        <TopBar />
-        <Menu />
+        <TopBar v-if="!incorporado" />
+        <Menu v-if="!incorporado" />
 
         <div class="page-wrapper">
             <Alert v-if="flash.message" :type="flash.message.type" :content="flash.message.content"
@@ -89,6 +90,10 @@ watch(
 <style scoped>
 .page {
     min-height: 100vh;
+}
+
+.page-incorporada {
+    background-color: #eaf2fb;
 }
 
 .mapa-principal {

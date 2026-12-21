@@ -5,7 +5,6 @@ import Table from '@/Components/Table.vue';
 import Breadcrumb from "@/Components/Breadcrumb.vue";
 import ModelSearchForm from "@/Components/ModelSearchFormAllColumns.vue";
 import { ref } from "vue";
-import { IconSettings } from "@tabler/icons-vue";
 import { IconDots } from "@tabler/icons-vue";
 import ModalVisualizarContrato from "./ModalVisualizarContrato.vue";
 import ModalVisualizarTrecho from "./ModalVisualizarTrecho.vue";
@@ -17,6 +16,7 @@ const props = defineProps({
 
 const modalVisualizarTrecho = ref();
 const modalVisualizarContrato = ref();
+const incorporado = typeof window !== 'undefined' && window.parent !== window;
 
 const abrirVisualizarTrecho = () => {
     modalVisualizarTrecho.value.abrirModal();
@@ -36,7 +36,7 @@ const formatarCnpj = (cnpj) => {
 
     <Head :title="`Gestão de Contratos - ${tipo.nome}`" />
 
-    <AuthenticatedLayout>
+    <AuthenticatedLayout :incorporado="incorporado">
 
         <template #header>
             <div class="w-100 d-flex justify-content-between">
@@ -44,23 +44,14 @@ const formatarCnpj = (cnpj) => {
                     { route: '#', label: `Gestão de Contratos - ${tipo.nome}` }
                 ]" />
                 <div>
-                    <Link class="btn btn-info me-2" :href="route('contratos.gestao.create', tipo.id)">
+                    <a v-if="incorporado" class="btn btn-info me-2"
+                        :href="route('contratos.gestao.create', tipo.id)" target="_top">
+                        Importar contrato
+                    </a>
+                    <Link v-else class="btn btn-info me-2" :href="route('contratos.gestao.create', tipo.id)">
                     Importar contrato
                     </Link>
                     <!-- Contratos -->
-                    <button type="button" class="btn btn-icon btn-info dropdown-toggle p-2" data-bs-boundary="viewport"
-                        data-bs-toggle="dropdown" aria-expanded="false">
-                        <IconSettings />
-                    </button>
-                    <div class="dropdown-menu dropdown-menu-end">
-                        <a @click="abrirVisualizarTrecho()" class="dropdown-item" href="javascript:void(0)">
-                            Mapa dos contratos
-                        </a>
-                        <a class="dropdown-item" :href="route('contratos.gestao.excel_export')">
-                            Exportar excel
-                        </a>
-                    </div>
-
                 </div>
             </div>
         </template>

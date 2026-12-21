@@ -2,7 +2,7 @@
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout.vue';
 import { Head, router } from '@inertiajs/vue3';
 import NavbarContrato from '@/Pages/Sgc/Contratada/NavbarContrato.vue';
-import { ref, computed } from 'vue';
+import { ref, computed, watch } from 'vue';
 import Breadcrumb from '@/Components/Breadcrumb.vue';
 import NavButton from '@/Components/NavButton.vue';
 import PreviewApresentacaoModal from './Pmqa/Components/Modals/PreviewApresentacaoModal.vue';
@@ -49,6 +49,13 @@ const produtos = [
 // Estado reativo para produto e subproduto
 const selectedProduto = ref(props.produto.toLowerCase());
 const selectedSubproduto = ref('');
+const selectedEmpreendimento = ref('');
+const selectedStatus = ref('');
+
+watch([() => props.produto, () => props.mostrarArquivadas], () => {
+  selectedEmpreendimento.value = '';
+  selectedStatus.value = '';
+});
 
 // Estado para ordenação
 const sortColumn = ref('id_campanha');
@@ -111,7 +118,10 @@ const uniqueSubprodutos = computed(() => {
   }));
 });
 
-const campanhasFiltradas = computed(() => {
+const getCampanhaStatus = (campanha) => campanha.status || campanha.status_aprovacao || '';
+const getCampanhaEmpreendimento = (campanha) => campanha.empreendimento || 'N/A';
+
+const campanhasDoSubproduto = computed(() => {
   if (isProdutoPmqa.value && !isSubprodutoRelatorioQualidadeAgua(selectedSubproduto.value)) {
     return [];
   }
@@ -123,7 +133,10 @@ const campanhasFiltradas = computed(() => {
   return props.campanhas.filter(campanha => campanha.subproduto === selectedSubproduto.value);
 });
 
-const getCampanhaStatus = (campanha) => campanha.status || campanha.status_aprovacao || '';
+const campanhasFiltradas = computed(() => campanhasDoSubproduto.value.filter(campanha =>
+  (!selectedEmpreendimento.value || getCampanhaEmpreendimento(campanha) === selectedEmpreendimento.value)
+  && (!selectedStatus.value || getStatusLabel(getCampanhaStatus(campanha)) === selectedStatus.value)
+));
 
 const statusPendenteContratada = ['Em elaboração', 'Reprovada', 'Rejeitada'];
 
@@ -462,6 +475,16 @@ const getStatusLabel = (status) => {
   return status || 'N/A';
 };
 
+const empreendimentosFiltro = computed(() =>
+  [...new Set(props.campanhas.map(getCampanhaEmpreendimento))]
+    .sort((a, b) => String(a).localeCompare(String(b), 'pt-BR', { numeric: true }))
+);
+
+const statusFiltro = computed(() =>
+  [...new Set(props.campanhas.map(campanha => getStatusLabel(getCampanhaStatus(campanha))))]
+    .sort((a, b) => a.localeCompare(b, 'pt-BR'))
+);
+
 const abrirModalAprovarTudo = (campanha) => {
   campanhaEmAnalise.value = campanha;
   showModalAprovarTudo.value = true;
@@ -728,7 +751,7 @@ const deveExibirColuna = (coluna) => config.value.colunas.includes(coluna);
 
               <!-- Tabela de Campanhas -->
               <div class="col-md-12 mt-4">
-                <div class="block-card">
+                <div class="block-card block-card-short">
                   <div class="d-flex justify-content-between align-items-center mb-4">
                     <div style="width: 140px;"></div>
 
@@ -748,6 +771,27 @@ const deveExibirColuna = (coluna) => config.value.colunas.includes(coluna);
                       {{ props.mostrarArquivadas ? 'Ver ativas' : `Arquivadas (${props.totalArquivadas})` }}
                     </button>
                     <div v-else style="width: 140px;"></div>
+                  </div>
+
+                  <div class="row g-3 mb-3 align-items-end">
+                    <div class="col-4">
+                      <label for="filtro-empreendimento" class="form-label" align="center">Empreendimento</label>
+                      <select id="filtro-empreendimento" v-model="selectedEmpreendimento" class="form-select">
+                        <option value="">Todos os empreendimentos</option>
+                        <option v-for="empreendimento in empreendimentosFiltro" :key="empreendimento" :value="empreendimento">
+                          {{ empreendimento }}
+                        </option>
+                      </select>
+                    </div>
+                    <div class="col-4">
+                      <label for="filtro-status" class="form-label" align="center">Status</label>
+                      <select id="filtro-status" v-model="selectedStatus" class="form-select">
+                        <option value="">Todos os status</option>
+                        <option v-for="status in statusFiltro" :key="status" :value="status">
+                          {{ status }}
+                        </option>
+                      </select>
+                    </div>
                   </div>
 
                   <div class="table-responsive">
@@ -793,7 +837,7 @@ const deveExibirColuna = (coluna) => config.value.colunas.includes(coluna);
                       <tbody>
                         <tr v-for="campanha in campanhasOrdenadas" :key="campanha.id">
                           <td v-if="deveExibirColuna('id_campanha')" class="text-center">{{ campanha.id_campanha || 'N/A' }}</td>
-                          <td v-if="deveExibirColuna('empreendimento')" class="text-center">{{ campanha.empreendimento || 'N/A' }}</td>
+                          <td v-if="deveExibirColuna('empreendimento')" class="text-center">{{ getCampanhaEmpreendimento(campanha) }}</td>
                           <td v-if="deveExibirColuna('tema')" class="text-center">{{ campanha.tema || 'N/A' }}</td>
                           <td v-if="deveExibirColuna('cod_emp')" class="text-center">{{ campanha.cod_emp || 'N/A' }}</td>
                           <td v-if="deveExibirColuna('subproduto')" class="text-center">{{ campanha.subproduto || 'N/A' }}</td>
@@ -820,7 +864,7 @@ const deveExibirColuna = (coluna) => config.value.colunas.includes(coluna);
                               v-else-if="campanha.status === 'Em elaboração'"
                               class="status-circle status-circle-draft"
                             ></span>
-                            {{ getStatusLabel(campanha.status || campanha.status_aprovacao) }}
+                            {{ getStatusLabel(getCampanhaStatus(campanha)) }}
                           </td>
                           <td class="text-center">
                             <!-- Visualizar -->
@@ -914,7 +958,9 @@ const deveExibirColuna = (coluna) => config.value.colunas.includes(coluna);
                         </tr>
                         <tr v-if="!campanhasOrdenadas.length">
                           <td :colspan="config.colunas.length + 1" class="text-center">
-                            {{ props.mostrarArquivadas ? 'Nenhuma campanha arquivada.' : 'Nenhuma campanha disponível.' }}
+                            {{ selectedEmpreendimento || selectedStatus
+                              ? 'Nenhuma campanha encontrada para os filtros selecionados.'
+                              : (props.mostrarArquivadas ? 'Nenhuma campanha arquivada.' : 'Nenhuma campanha disponível.') }}
                           </td>
                         </tr>
                       </tbody>
@@ -1240,6 +1286,7 @@ const deveExibirColuna = (coluna) => config.value.colunas.includes(coluna);
 .badge-em-analise {
   background: #e9f2ff;
   color: #1d5fd0;
+  
 }
 
 .badge-em-elaboracao {
@@ -1354,6 +1401,8 @@ const deveExibirColuna = (coluna) => config.value.colunas.includes(coluna);
 }
 
 .status-circle-in-analysis {
+  display: block;
+  margin: 0 auto 4px;
   background-color: #fd7e14;
 }
 
@@ -1391,5 +1440,7 @@ const deveExibirColuna = (coluna) => config.value.colunas.includes(coluna);
 .archived-toggle {
   min-width: 140px;
   font-weight: 500;
+  position: relative;
+  top: 75px;
 }
 </style>
