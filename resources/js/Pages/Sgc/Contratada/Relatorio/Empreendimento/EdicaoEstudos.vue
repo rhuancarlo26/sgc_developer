@@ -30,7 +30,7 @@
         </a>
       </p>
       <div class="collapse bg-white" id="collapseNovoEmp">
-        <CadastroModal :empreendimentos="camposfixos" @salvar="handleSalvar" />
+        <CadastroModal :empreendimentos="camposfixos" :tipos-colunas="props.tiposColunas" :valores-iniciais="{ contrato: props.filtros.contrato || '' }" :opcoes-select="{ [CAMPO_CONTRATO]: props.opcoesContrato }" @salvar="handleSalvar" />
       </div>
       <p>
         <a
@@ -127,7 +127,7 @@
                             <div class="change-box">
                               <label class="change-label">De:</label>
                               <div class="change-value">
-                                {{ log.old_value || '(vazio)' }}
+                                {{ formatarValor(log.old_value) || '(vazio)' }}
                               </div>
                             </div>
                           </div>
@@ -135,7 +135,7 @@
                             <div class="change-box change-box-new">
                               <label class="change-label">Para:</label>
                               <div class="change-value">
-                                {{ log.new_value || '(vazio)' }}
+                                {{ formatarValor(log.new_value) || '(vazio)' }}
                               </div>
                             </div>
                           </div>
@@ -181,12 +181,17 @@
           >
             <div class="d-flex align-items-center justify-content-between">
               <span>{{ coluna }}</span>
-              <span v-if="colunaOrdenacao === coluna" class="ms-2">
-                <i v-if="direcaoOrdenacao === 'asc'" class="bi bi-sort-up text-warning"></i>
-                <i v-else class="bi bi-sort-down text-warning"></i>
-              </span>
-              <span v-else class="ms-2 opacity-50">
-                <i class="bi bi-arrow-down-up"></i>
+              <!-- Indicador de ordenação: seta azul na coluna ativa (direção atual), seta dupla nas demais -->
+              <span
+                class="icone-ordenacao ms-2"
+                :class="{ 'icone-ordenacao-ativo': colunaOrdenacao === coluna }"
+                :title="colunaOrdenacao === coluna ? (direcaoOrdenacao === 'asc' ? 'Ordem crescente (clique para decrescente)' : 'Ordem decrescente (clique para remover a ordenação)') : 'Clique para ordenar'"
+              >
+                <template v-if="colunaOrdenacao === coluna">
+                  <BIconArrowUp v-if="direcaoOrdenacao === 'asc'" />
+                  <BIconArrowDown v-else />
+                </template>
+                <BIconArrowDownUp v-else />
               </span>
             </div>
           </th>
@@ -218,7 +223,7 @@
                 editado
               </span>
               <br v-if="campoFoiEditado(linha, coluna)"/>
-              <span  @click="abrirEdicao(linha, coluna)" :class="'cursor-pointer ' + (linha[coluna] ? '':'text-info')">{{ linha[coluna] ?? 's/info' }}</span>
+              <span  @click="abrirEdicao(linha, coluna)" :class="'cursor-pointer ' + (linha[coluna] ? '':'text-info')">{{ formatarValor(linha[coluna]) ?? 's/info' }}</span>
               <!--
                 valor id: {{ linha.id }}
                 campo: {{ coluna }}
@@ -231,7 +236,16 @@
                 "
                 class="edit-popup"
               >
+                <select
+                  v-if="coluna === CAMPO_CONTRATO"
+                  v-model="empreendimentoEdit.valor"
+                  class="form-select edit-textarea"
+                >
+                  <option value="">(sem contrato)</option>
+                  <option v-for="opcao in opcoesContratoEdicao(linha[coluna])" :key="opcao.valor" :value="opcao.valor">{{ opcao.rotulo }}</option>
+                </select>
                 <textarea
+                  v-else
                   v-model="empreendimentoEdit.valor"
                   class="edit-textarea"
                 ></textarea>
@@ -273,6 +287,8 @@ import { ref, computed, onMounted, watch } from "vue";
 import { router, usePage, Link } from "@inertiajs/vue3";
 import { Head } from "@inertiajs/vue3";
 import AuthenticatedLayout from "@/Layouts/AuthenticatedLayout.vue";
+import { BIconArrowUp, BIconArrowDown, BIconArrowDownUp } from "bootstrap-icons-vue";
+import { formatarValorData as formatarValor, dataBrParaIso } from "@/Utils/DateTimeUtils.js";
 import CadastroModal from './CadastroModal.vue';
 
 const camposocultos = [
@@ -317,7 +333,17 @@ const ordenar = (campo, ordem = 'asc') => {
 
 // -------------------------------------------------------------------- reload com ordenamento
 
-const props = defineProps({ empreendimentos: Object, contratosDisponiveis: { type: Array, default: () => [] }, filtros: { type: Object, default: () => ({}) } });
+const props = defineProps({ empreendimentos: Object, contratosDisponiveis: { type: Array, default: () => [] }, filtros: { type: Object, default: () => ({}) }, colunasCadastro: { type: Array, default: () => [] }, opcoesContrato: { type: Array, default: () => [] }, tiposColunas: { type: Object, default: () => ({}) } });
+// Campo de contrato (texto curto, ex.: "94/2022"); o backend deriva o contrato_id a partir dele
+const CAMPO_CONTRATO = 'contrato';
+// Opções do select de contrato na edição; mantém o valor atual mesmo se não for um contrato cadastrado
+function opcoesContratoEdicao(valorAtual) {
+  const opcoes = props.opcoesContrato || [];
+  if (valorAtual && !opcoes.some(o => o.valor === valorAtual)) {
+    return [{ valor: valorAtual, rotulo: `${valorAtual} (não cadastrado)` }, ...opcoes];
+  }
+  return opcoes;
+}
 const filtroContrato = ref(props.filtros.contrato || '');
 const colunaOrdenacao = ref(props.filtros.ordenarPor || '');
 const direcaoOrdenacao = ref(props.filtros.ordem || 'asc');
@@ -341,7 +367,7 @@ const abrirEdicao = (empreendimento, campo) => {
   empreendimentoEdit.value = {
     id: empreendimento.id,
     campo,
-    valor: empreendimento[campo],
+    valor: formatarValor(empreendimento[campo]),
   };
   campoEditando.value = { id: empreendimento.id, campo };
 };
@@ -397,20 +423,25 @@ const camposocultos2 = [
 ];
 
 const camposfixos = computed(() => {
-  return props.empreendimentos.data.map(item => {
+  const lista = props.empreendimentos.data.map(item => {
     return Object.fromEntries(
       Object.entries(item).filter(
         ([chave]) => !camposocultos2.includes(chave)
       )
     );
   });
+  if (!lista.length && props.colunasCadastro.length) {
+    // Sem registros (ex.: filtro sem resultados): usa os campos do model como modelo do formulário
+    return [Object.fromEntries(props.colunasCadastro.map(coluna => [coluna, null]))];
+  }
+  return lista;
 });
 
 
 const salvarEdicao = () => {
   router.post(
     route('sgc.contratada.updatecampoestudos', empreendimentoEdit.value.id),
-    { [empreendimentoEdit.value.campo]: empreendimentoEdit.value.valor },
+    { [empreendimentoEdit.value.campo]: dataBrParaIso(empreendimentoEdit.value.valor) },
     {
       preserveScroll: true,
       onSuccess: () => {
@@ -534,7 +565,7 @@ function extrairDataAlteracao(changelogs) {
 // ------------------------------------------------------------------------- Ordenar Changelogs na frente
 // ------------------------------------------------------------------------- Salvar Novo Estudo
 function handleSalvar(dados) {
-    router.post(route('sgc.gestao.cadastrarestudo', { id: 2 }), dados);
+    router.post(route('sgc.contratada.cadastrarestudo', { corretor: 2 }), dados);
 }
 onMounted(() => {
   const modalEl = modalRef.value
@@ -571,6 +602,23 @@ onMounted(() => {
 
 .sortable-header:hover {
   background-color: #e9ecef !important;
+}
+
+.icone-ordenacao {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  font-size: 0.9rem;
+  color: #adb5bd;
+  transition: color 0.2s ease;
+}
+.sortable-header:hover .icone-ordenacao {
+  color: #6c757d;
+}
+.icone-ordenacao-ativo,
+.sortable-header:hover .icone-ordenacao-ativo {
+  color: #0d6efd;
+  font-size: 1.05rem;
 }
 
 .header-ativo {

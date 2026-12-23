@@ -2,6 +2,14 @@
   <div class="max-w-5xl mx-auto p-6">
     <!-- <h2 class="text-2xl font-semibold mb-4">Cadastrar Empreendimento</h2> -->
 
+    <!-- Dados de teste: só aparece com `npm run dev` + VITE_SGC_DADOS_TESTE=true no .env -->
+    <div v-if="dadosTesteAtivos" class="alert alert-warning d-flex align-items-center justify-content-between py-2 mb-3">
+      <small><i class="bi bi-bug"></i> Modo de teste ativo (VITE_SGC_DADOS_TESTE)</small>
+      <button type="button" class="btn btn-sm btn-warning" @click="preencherDadosTeste">
+        <i class="bi bi-magic"></i> Preencher com dados de teste
+      </button>
+    </div>
+
     <!-- Abas -->
     <ul class="nav nav-tabs mb-4">
       <li
@@ -32,14 +40,18 @@
           {{ campo.replaceAll("_", " ") }}
         </label>
         <select
-          v-if="camposSelect[campo]"
+          v-if="selects[campo]"
           v-model="form[campo]"
           class="w-full border rounded-lg px-3 py-2"
           :class="{ 'border-red-500': erros[campo] }"
         >
           <option value="">Selecione...</option>
-          <option v-for="opcao in camposSelect[campo]" :key="opcao" :value="opcao">
-            {{ opcao }}
+          <option
+            v-for="opcao in selects[campo]"
+            :key="opcao.valor ?? opcao"
+            :value="opcao.valor ?? opcao"
+          >
+            {{ opcao.rotulo ?? opcao }}
           </option>
         </select>
         <input
@@ -75,11 +87,27 @@
 
 <script setup>
 import { ref, computed, watch, defineEmits, defineProps } from "vue";
+import { dadosTesteAtivos, gerarDadosTeste } from "@/Utils/DadosTeste.js";
 
 const props = defineProps({
   empreendimentos: {
     type: Array,
     required: true,
+  },
+  // Opções de select vindas da página: { campo: ['A', 'B'] } ou { campo: [{ valor, rotulo }] }
+  opcoesSelect: {
+    type: Object,
+    default: () => ({}),
+  },
+  // Tipo de cada coluna no banco: { campo: 'date' | 'float' | 'int' | 'text' ... }
+  tiposColunas: {
+    type: Object,
+    default: () => ({}),
+  },
+  // Valores pré-preenchidos no formulário (ex.: contrato do filtro ativo)
+  valoresIniciais: {
+    type: Object,
+    default: () => ({}),
   },
 });
 
@@ -96,6 +124,8 @@ const camposSelect = {
   criticidade_icmbio: ['Alta', 'Normal'],
 };
 
+const selects = computed(() => ({ ...camposSelect, ...props.opcoesSelect }));
+
 const abas = computed(() => {
   const totalAbas = Math.ceil(todasColunas.length / camposPorAba);
   return Array.from({ length: totalAbas }, (_, i) => ({
@@ -108,9 +138,27 @@ const abaAtiva = ref(0);
 const form = ref({});
 const erros = ref({});
 
+function aplicarValoresIniciais() {
+  Object.entries(props.valoresIniciais || {}).forEach(([campo, valor]) => {
+    if (campo in form.value && valor) form.value[campo] = valor;
+  });
+}
+
 todasColunas.forEach((coluna) => (form.value[coluna] = ""));
+aplicarValoresIniciais();
+watch(() => props.valoresIniciais, (novos, antigos) => {
+  // Atualiza apenas campos que o usuário ainda não alterou
+  Object.entries(novos || {}).forEach(([campo, valor]) => {
+    if (campo in form.value && (!form.value[campo] || form.value[campo] === antigos?.[campo])) {
+      form.value[campo] = valor || "";
+    }
+  });
+}, { deep: true });
 
 function tipoInput(campo) {
+  const tipoBanco = props.tiposColunas?.[campo];
+  if (['date', 'datetime', 'timestamp'].includes(tipoBanco)) return "date";
+  if (['float', 'double', 'decimal', 'int', 'bigint', 'smallint', 'tinyint', 'mediumint'].includes(tipoBanco)) return "number";
   campo = campo.toLowerCase();
   if (campo.includes("data")) return "date";
   if (
@@ -140,8 +188,14 @@ function salvar() {
   emit("salvar", { ...form.value });
 }
 
+function preencherDadosTeste() {
+  form.value = gerarDadosTeste(todasColunas, props.tiposColunas, selects.value, props.valoresIniciais);
+  erros.value = {};
+}
+
 function limpar() {
   todasColunas.forEach((coluna) => (form.value[coluna] = ""));
+  aplicarValoresIniciais();
   erros.value = {};
 }
 </script>

@@ -26,6 +26,8 @@ use App\Models\SgcRima;
 use App\Models\ChangeLog;
 
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\DB;
 
 use App\Exports\EmpreendimentoExport;
 // use Maatwebsite\Excel\Facades\Excel;
@@ -55,6 +57,9 @@ class EmpreendimentosController extends Controller
         $empreendimentos = SgcvwEmpreendimentos::with(['changelogs'])->get();
         return Inertia::render('Sgc/Contratada/Relatorio/Empreendimento/Edicao', [
             'empreendimentos' => $empreendimentos,
+            'colunasCadastro' => $this->colunasCadastro(SgcvwEmpreendimentos::class),
+            'tiposColunas' => $this->tiposColunas(SgcvwEmpreendimentos::class),
+            'opcoesContrato' => $this->opcoesContrato(),
         ]);
     }
     public function editavelestudos(Request $request): Response
@@ -66,6 +71,9 @@ class EmpreendimentosController extends Controller
         $dadosFiltros = [
             'contratosDisponiveis' => SgcvwEstudos::query()->whereNotNull('contrato')->where('contrato', '!=', '')->distinct()->orderBy('contrato')->pluck('contrato'),
             'filtros' => $request->only(['contrato', 'ordenarPor', 'ordem']),
+            'colunasCadastro' => $this->colunasCadastro(SgcvwEstudos::class),
+            'tiposColunas' => $this->tiposColunas(SgcvwEstudos::class),
+            'opcoesContrato' => $this->opcoesContrato(),
         ];
 
         if ($request->filled('ordenarPor')) {
@@ -115,6 +123,9 @@ class EmpreendimentosController extends Controller
         $dadosFiltros = [
             'contratosDisponiveis' => SgcvwSubprodutos::query()->whereNotNull('contrato')->where('contrato', '!=', '')->distinct()->orderBy('contrato')->pluck('contrato'),
             'filtros' => $request->only(['contrato', 'ordenarPor', 'ordem']),
+            'colunasCadastro' => $this->colunasCadastro(SgcvwSubprodutos::class),
+            'tiposColunas' => $this->tiposColunas(SgcvwSubprodutos::class),
+            'opcoesContrato' => $this->opcoesContrato(),
         ];
 
         if ($request->filled('ordenarPor')) {
@@ -165,8 +176,17 @@ class EmpreendimentosController extends Controller
 
         // Se o campo existe
         if (Schema::hasColumn('sgcvw_empreendimentos', $campo)) {
+            $dadosContrato = $this->dadosContratoDoCampo($campo, $valor, $empreendimento->getOriginal($campo), 'contrato_est_ambiental');
+            if ($dadosContrato === false) {
+                return redirect()->back()->with('message', [
+                    'type' => 'error',
+                    'content' => $campo === 'contrato_id'
+                        ? 'O contrato_id é calculado automaticamente a partir do campo contrato_est_ambiental.'
+                        : "Contrato \"{$valor}\" não encontrado entre os contratos de Estudo Ambiental.",
+                ]);
+            }
             $old_value = $empreendimento->getOriginal($campo);
-            $empreendimento->update([$campo => $valor]);
+            $empreendimento->update([$campo => $valor] + $dadosContrato);
             // if ($oldValue != $newValue) {
             ChangeLog::create([
                 'user_id' => auth()->id(),
@@ -190,8 +210,17 @@ class EmpreendimentosController extends Controller
         $campo = array_keys($request->all())[0]; // Pega a chave no request
         $valor = $request->input($campo); // Pega o valor
         if (Schema::hasColumn('sgcvw_estudos', $campo)) {
+            $dadosContrato = $this->dadosContratoDoCampo($campo, $valor, $empreendimento->getOriginal($campo), 'contrato');
+            if ($dadosContrato === false) {
+                return redirect()->back()->with('message', [
+                    'type' => 'error',
+                    'content' => $campo === 'contrato_id'
+                        ? 'O contrato_id é calculado automaticamente a partir do campo contrato.'
+                        : "Contrato \"{$valor}\" não encontrado entre os contratos de Estudo Ambiental.",
+                ]);
+            }
             $old_value = $empreendimento->getOriginal($campo);
-            $empreendimento->update([$campo => $valor]);
+            $empreendimento->update([$campo => $valor] + $dadosContrato);
             ChangeLog::create([
                 'user_id' => auth()->id(),
                 'table_name' => 'sgcvw_estudos',
@@ -212,8 +241,17 @@ class EmpreendimentosController extends Controller
         $campo = array_keys($request->all())[0]; // Pega a chave no request
         $valor = $request->input($campo); // Pega o valor
         if (Schema::hasColumn('sgcvw_subprodutos', $campo)) {
+            $dadosContrato = $this->dadosContratoDoCampo($campo, $valor, $empreendimento->getOriginal($campo), 'contrato');
+            if ($dadosContrato === false) {
+                return redirect()->back()->with('message', [
+                    'type' => 'error',
+                    'content' => $campo === 'contrato_id'
+                        ? 'O contrato_id é calculado automaticamente a partir do campo contrato.'
+                        : "Contrato \"{$valor}\" não encontrado entre os contratos de Estudo Ambiental.",
+                ]);
+            }
             $old_value = $empreendimento->getOriginal($campo);
-            $empreendimento->update([$campo => $valor]);
+            $empreendimento->update([$campo => $valor] + $dadosContrato);
             ChangeLog::create([
                 'user_id' => auth()->id(),
                 'table_name' => 'sgcvw_subprodutos',
@@ -481,66 +519,155 @@ class EmpreendimentosController extends Controller
 
     public function cadastrarempreendimento(Request $request)
     {
-        // $data = $request->validate([
-        //     'cod_emp' => 'required|string|max:255',
-        //     'br_uf' => 'required|string|max:255',
-        //     // Adicione outras validações conforme necessário
-        // ]);
-
-        $data = $request->all();
-
-
-        try {
-            $empreendimento = SgcvwEmpreendimentos::create($data);
-            if ($empreendimento) {
-                return redirect()->back()->with('message',  [
-                    'type' => 'success',
-                    'content' => 'Empreendimento cadastrado com sucesso!'
-                ]);
-            }
-        } catch (\Exception $e) {
-            return redirect()->back()->with('message', [
-                'type' => 'error',
-                'content' => 'Erro ao cadastrar Empreendimento'
-            ]);
-        }
+        return $this->cadastrarRegistro($request, SgcvwEmpreendimentos::class, 'contrato_est_ambiental', 'Empreendimento cadastrado com sucesso!', 'Erro ao cadastrar Empreendimento');
     }
     public function cadastrarestudo(Request $request)
     {
-        $data = $request->all();
-        try {
-            $empreendimento = SgcvwEstudos::create($data);
-            if ($empreendimento) {
-                return redirect()->back()->with('message',  [
-                    'type' => 'success',
-                    'content' => 'Estudo cadastrado com sucesso!'
-                ]);
-            }
-        } catch (\Exception $e) {
-            return redirect()->back()->with('message', [
-                'type' => 'error',
-                'content' => 'Erro ao cadastrar Estudo'
-            ]);
-        }
+        return $this->cadastrarRegistro($request, SgcvwEstudos::class, 'contrato', 'Estudo cadastrado com sucesso!', 'Erro ao cadastrar Estudo');
     }
     public function cadastrarsubproduto(Request $request)
     {
-        $data = $request->all();
-        try {
-            $empreendimento = SgcvwSubprodutos::create($data);
-            if ($empreendimento) {
-                return redirect()->back()->with('message',  [
-                    'type' => 'success',
-                    'content' => 'Subproduto cadastrado com sucesso!'
-                ]);
-            }
-        } catch (\Exception $e) {
+        return $this->cadastrarRegistro($request, SgcvwSubprodutos::class, 'contrato', 'Subproduto cadastrado com sucesso!', 'Erro ao cadastrar Subproduto');
+    }
+
+    /**
+     * Cadastro genérico dos módulos de edição (empreendimentos, estudos e subprodutos).
+     * Preenche contrato_id a partir do número do contrato informado (ex.: "94/2022")
+     * e registra o erro real no log em caso de falha.
+     */
+    private function cadastrarRegistro(Request $request, string $modelClass, string $campoContrato, string $msgSucesso, string $msgErro)
+    {
+        $data = $request->except('contrato_id');
+        $data['contrato_id'] = $this->resolverContratoId($data[$campoContrato] ?? null);
+        if (!empty($data[$campoContrato]) && !$data['contrato_id']) {
             return redirect()->back()->with('message', [
                 'type' => 'error',
-                'content' => 'Erro ao cadastrar Subproduto'
+                'content' => "{$msgErro}: contrato \"{$data[$campoContrato]}\" não encontrado entre os contratos de Estudo Ambiental.",
+            ]);
+        }
+
+        try {
+            $modelClass::create($data);
+            return redirect()->back()->with('message', [
+                'type' => 'success',
+                'content' => $msgSucesso,
+            ]);
+        } catch (\Throwable $e) {
+            Log::error($msgErro, [
+                'model' => $modelClass,
+                'user_id' => auth()->id(),
+                'erro' => $e->getMessage(),
+            ]);
+            return redirect()->back()->with('message', [
+                'type' => 'error',
+                'content' => $msgErro . ': ' . $this->mensagemErroCadastro($e),
             ]);
         }
     }
+
+    /**
+     * Campos do formulário de cadastro quando não há registros para servir de modelo.
+     */
+    private function colunasCadastro(string $modelClass): array
+    {
+        $tabela = (new $modelClass)->getTable();
+        return array_values(array_diff(Schema::getColumnListing($tabela), ['id', 'contrato_id', 'created_at', 'updated_at']));
+    }
+
+    /**
+     * Tipo de cada coluna no banco ({ coluna: date|float|int|text|varchar... }).
+     * Usado no formulário de cadastro (tipo do input) e no gerador de dados de teste.
+     */
+    private function tiposColunas(string $modelClass): array
+    {
+        $tabela = (new $modelClass)->getTable();
+        return collect(DB::select(
+            'select column_name as coluna, data_type as tipo from information_schema.columns where table_schema = database() and table_name = ?',
+            [$tabela]
+        ))->mapWithKeys(fn ($c) => [$c->coluna => strtolower($c->tipo)])->all();
+    }
+
+    /** Tipo de contrato "Estudo Ambiental" (contrato_tipos.id), usado nos módulos de edição. */
+    private const CONTRATO_TIPO_ESTUDO_AMBIENTAL = 2;
+
+    /**
+     * Opções do select de contrato: número curto ("94/2022") com a contratada no rótulo.
+     */
+    private function opcoesContrato(): array
+    {
+        return Contrato::query()
+            ->where('tipo_contrato', self::CONTRATO_TIPO_ESTUDO_AMBIENTAL)
+            ->orderBy('numero_contrato')
+            ->get(['id', 'numero_contrato', 'contratada'])
+            ->map(function ($c) {
+                $valor = preg_match('/(\d+)\s*\/\s*(\d{4})\s*$/', $c->numero_contrato, $m)
+                    ? (ltrim($m[1], '0') ?: '0') . '/' . $m[2]
+                    : $c->numero_contrato;
+                return ['valor' => $valor, 'rotulo' => trim($valor . ' - ' . $c->contratada, ' -')];
+            })
+            ->values()
+            ->all();
+    }
+
+    /**
+     * Na edição inline: quando o campo alterado é o de contrato, devolve o contrato_id correspondente.
+     * Retorna [] se o campo não é de contrato (ou não mudou), ou false se o valor não corresponde a nenhum contrato
+     * (ou se tentaram editar o contrato_id diretamente).
+     */
+    private function dadosContratoDoCampo(string $campo, $valor, $valorAtual, string $campoContrato): array|false
+    {
+        if ($campo === 'contrato_id') {
+            return false;
+        }
+        if ($campo !== $campoContrato || (string) $valor === (string) $valorAtual) {
+            // Não é o campo de contrato, ou o valor não mudou (preserva contratos legados não cadastrados)
+            return [];
+        }
+        if ($valor === null || trim((string) $valor) === '') {
+            return ['contrato_id' => null];
+        }
+        $id = $this->resolverContratoId((string) $valor);
+        return $id ? ['contrato_id' => $id] : false;
+    }
+
+    /**
+     * Converte o número curto do contrato ("94/2022") no id da tabela contratos
+     * (numero_contrato no formato "00 00094/2022").
+     */
+    private function resolverContratoId(?string $numero): ?int
+    {
+        if (!$numero || !preg_match('/(\d+)\s*\/\s*(\d{4})/', $numero, $m)) {
+            return null;
+        }
+        $sufixo = str_pad(ltrim($m[1], '0') ?: '0', 5, '0', STR_PAD_LEFT) . '/' . $m[2];
+        return Contrato::query()
+            ->where('tipo_contrato', self::CONTRATO_TIPO_ESTUDO_AMBIENTAL)
+            ->where('numero_contrato', 'like', '%' . $sufixo)
+            ->value('id');
+    }
+
+    /**
+     * Mensagem de erro legível para o usuário (detalhe técnico completo só com APP_DEBUG).
+     */
+    private function mensagemErroCadastro(\Throwable $e): string
+    {
+        if (config('app.debug')) {
+            return $e->getMessage();
+        }
+        if ($e instanceof \Illuminate\Database\QueryException) {
+            $info = $e->errorInfo[2] ?? '';
+            return match (true) {
+                str_contains($info, 'Data too long') => 'um dos campos excede o tamanho permitido.',
+                str_contains($info, 'Incorrect date'), str_contains($info, 'Incorrect datetime') => 'há uma data em formato inválido.',
+                str_contains($info, 'Incorrect integer'), str_contains($info, 'Incorrect decimal') => 'há um campo numérico com valor inválido.',
+                str_contains($info, 'cannot be null') => 'um campo obrigatório não foi preenchido.',
+                str_contains($info, 'Duplicate entry') => 'já existe um registro com esses dados.',
+                default => 'falha ao gravar no banco de dados.',
+            };
+        }
+        return 'erro inesperado. Verifique o log do sistema.';
+    }
+
     public function export(Request $request){
         $campos = explode(',', $request->input('campos', 'id,cod_emp'));
         $ordenarpor = $request->input('ordenarpor', 'id');
